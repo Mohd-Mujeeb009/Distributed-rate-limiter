@@ -1,12 +1,5 @@
-# Security Policy
+# Security policy and deployment boundaries
 
-## Supported version
+Security fixes target the latest supported main branch. Report vulnerabilities through GitHub private vulnerability reporting, without API keys, credentials or personal data.
 
-Security fixes are applied to the latest commit on `main`.
-
-## Reporting a vulnerability
-
-Please use GitHub's private vulnerability reporting feature instead of opening a public issue. Include reproduction steps, affected endpoints, and any suggested mitigation. You can expect an acknowledgement within seven days.
-
-Never include API keys, credentials, or private user data in an issue, test fixture, or log.
-
+The Compose system is a local demonstration. HTTP ports bind to loopback, Redis has no published host port, and Redis uses an internal network without authentication or TLS. A trusted reverse proxy/application must authenticate callers, derive stable keys from validated identity, enforce 429/503, and prevent arbitrary rule selection. Before public deployment, add Redis ACLs/TLS, authentication, per-tenant authorization, bounded cardinality and request budgets, infrastructure segmentation, HA/persistence and audited logs. In-memory mode retains idle keys; do not expose it to arbitrary user-generated identifiers. Redis uses TTLs and noeviction; out-of-memory or unavailable Redis fails closed. Lua isolation is not rollback on script errors. Redis restart in the demo resets quotas. Do not treat rate limiting as a substitute for identity or general DoS protection.
