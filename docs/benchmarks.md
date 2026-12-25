@@ -66,3 +66,24 @@ The correctness suite sends 60 concurrent login checks to three explicit ports, 
 The HTTP benchmark is closed loop with 1/8/32 clients, each maintaining a connection where the server permits it, rotating across 64 synthetic keys and issuing a fixed number of requests. Each run uses fresh keys. It records allowed, denied, errors, attempts/s, valid decisions/s, p50 and p99 end-to-end milliseconds (includes client scheduling, HTTP, proxy, Redis and output parsing). Non-200/429 outcomes are counted as errors. CI uses 600 requests per case as a smoke benchmark, not a load saturation test. Run larger repeated experiments on a stable machine; record CPU, memory, versions, traffic mix, key distribution and topology. Compare results against a single-node local-mode server separately; throughput alone does not measure correctness.
 
 Do not use the local million-checks-per-second figures as résumé claims for distributed HTTP throughput.
+
+## Verified distributed smoke run (25 Dec 2026)
+
+[GitHub Actions run 51798436950](https://github.com/Mohd-Mujeeb009/Distributed-rate-limiter/actions/runs/51798436950), implementation commit `f41e537`, completed successfully. Runner image was Ubuntu 26.04, version 20261214.36.1; CPU/RAM were not recorded for this run. Service containers used the Release Docker build. Nginx, three limiter containers and Redis 7.4 shared the same runner. The CSV was copied from the completed job log into [the raw HTTP results](../benchmarks/results/http-ci-51798436950.csv). Each case is one short run: 600 attempts, 64 keys, cost one, fresh keys per case. No errors were recorded. These are local-loopback CI smoke results, not a sustained capacity claim.
+
+| Rule | Clients | Allowed | Blocked | Errors | HTTP decisions/s | p50 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fixed_demo | 1 | 320 | 280 | 0 | 2441.18 | 0.394 | 0.656 |
+| fixed_demo | 8 | 320 | 280 | 0 | 5284.95 | 1.280 | 3.353 |
+| fixed_demo | 32 | 320 | 280 | 0 | 4860.03 | 3.265 | 12.997 |
+| login_strict | 1 | 320 | 280 | 0 | 2541.17 | 0.387 | 0.478 |
+| login_strict | 8 | 320 | 280 | 0 | 5212.19 | 1.330 | 3.260 |
+| login_strict | 32 | 320 | 280 | 0 | 5055.95 | 3.473 | 14.030 |
+| search | 1 | 600 | 0 | 0 | 2476.61 | 0.383 | 0.737 |
+| search | 8 | 600 | 0 | 0 | 5489.31 | 1.291 | 3.381 |
+| search | 32 | 600 | 0 | 0 | 5946.37 | 3.101 | 10.151 |
+| api_default | 1 | 600 | 0 | 0 | 2500.55 | 0.392 | 0.475 |
+| api_default | 8 | 600 | 0 | 0 | 5515.11 | 1.264 | 3.138 |
+| api_default | 32 | 600 | 0 | 0 | 5759.57 | 3.328 | 10.427 |
+
+The same run verified exactly 5 allowed and 55 blocked out of 60 concurrent requests sent directly to three replicas, weighted costs, invalid input, isolated keys, all four distributed algorithms, idle TTL expiry, NOSCRIPT recovery, Redis outage rejection (HTTP 503), and reconnect after restart. The 32-client cases show higher tail latency; the CI smoke test is too short to make a statistical capacity comparison. The counters and token buckets accepted all 600 checks in this workload because fewer requests per key were offered than their capacities. Fixed and log blocked 280 checks after 320 allowed, exactly the five-per-key quota in this run. The test does not establish multi-host network behavior or Redis failover.
