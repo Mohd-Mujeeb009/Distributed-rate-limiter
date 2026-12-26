@@ -49,6 +49,21 @@ def key(label):
 def main():
     wait_ready()
     assert all(request(p, "/healthz")[1]["store"] == "redis" for p in NODES)
+    with urllib.request.urlopen("http://127.0.0.1:8081/", timeout=5) as response:
+        assert "RateLimit Lab" in response.read().decode()
+        assert "text/html" in response.headers.get("Content-Type", "")
+    for i, port in enumerate(NODES, start=1):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/check",
+            data=json.dumps({"key": key("node"), "rule": "login_strict", "cost": 1}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as response:
+            assert response.headers["X-Limiter-Node"] == f"limiter{i}"
+    req = urllib.request.Request("http://127.0.0.1:8081/v1/check",
+        data=json.dumps({"key": key("proxy"), "rule": "login_strict", "cost": 1}).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        assert response.headers["X-Limiter-Node"] in {"limiter1", "limiter2", "limiter3"}
+    print("PASS: dashboard HTML and real replica headers through direct nodes and proxy")
     # Concurrent clients hit different replicas. A local counter per node would allow 15.
     shared = key("shared")
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:

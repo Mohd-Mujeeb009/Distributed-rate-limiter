@@ -10,6 +10,7 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure
+      - run: node tests/unit/dashboard_test.mjs
       - run: docker compose up -d --build redis limiter1 limiter2 limiter3 nginx
       - run: python3 tests/integration/distributed_test.py
       - run: python3 benchmarks/http_bench.py --requests 600 --clients 1 8 32 > http-benchmark.csv && cat http-benchmark.csv

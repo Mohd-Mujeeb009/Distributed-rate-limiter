@@ -26,6 +26,12 @@ flowchart LR
     P -. scrapes .-> D
 ```
 
+## Interactive dashboard
+
+**RateLimit Lab** is a learning and demonstration dashboard. Its browser simulator uses synthetic requests and virtual time, supports all four algorithms, and shows the original independent-replica quota problem versus the shared-state design. Its evidence section links to measured GitHub Actions results.
+
+After running Compose, open **http://localhost:8081/** and select **Live C++ API**. The dashboard makes real checks via Nginx, uses a unique synthetic key per experiment, and displays actual HTTP decisions, retry hints, latency and replica IDs from the response header. Simulation mode remains available; public/static copies are simulation-only, not a live C++ backend. No external API key is needed.
+
 ## Try it locally
 
 Requires Docker with Compose. Host ports bind only to loopback.

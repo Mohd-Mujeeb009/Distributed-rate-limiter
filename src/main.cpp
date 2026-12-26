@@ -32,6 +32,9 @@ int main() try {
     redis = std::make_shared<RedisStore>(url, std::string(std::istreambuf_iterator<char>(file), {}));
   }
   const std::string store = redis ? "redis" : "in-memory";
+  const std::string instance = std::getenv("INSTANCE_ID") ? std::getenv("INSTANCE_ID") : "local";
+  if (instance != "local" && instance != "limiter1" && instance != "limiter2" && instance != "limiter3")
+    throw std::invalid_argument("invalid INSTANCE_ID");
   const auto limiters = [&] {
     std::unordered_map<std::string, std::unique_ptr<IRateLimiter>> result;
     for (const auto& [name, rule] : rules) {
@@ -45,7 +48,7 @@ int main() try {
   server.set_payload_max_length(4096);
 
   server.Get("/healthz", [&](const httplib::Request&, httplib::Response& res) {
-    res.set_content(json{{"status", "ok"}, {"store", store}}.dump(), "application/json");
+    res.set_content(json{{"status", "ok"}, {"store", store}, {"instance", instance}}.dump(), "application/json");
   });
   server.Get("/readyz", [&](const httplib::Request&, httplib::Response& res) {
     try {
@@ -69,6 +72,7 @@ int main() try {
                     std::to_string(invalid.load()) + "\n", "text/plain; version=0.0.4");
   });
   server.Post("/v1/check", [&](const httplib::Request& req, httplib::Response& res) {
+    res.set_header("X-Limiter-Node", instance);
     try {
       const auto body = json::parse(req.body);
       const auto key = body.at("key").get<std::string>();

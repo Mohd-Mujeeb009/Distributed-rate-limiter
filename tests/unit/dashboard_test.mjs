@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const html = fs.readFileSync('dashboard/index.html','utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+new vm.Script(script); // Compile all browser JavaScript.
+const model = script.split('function toggleButton')[0];
+vm.runInNewContext(model + `
+const assert = (ok) => { if (!ok) throw Error("simulation check failed"); };
+const login = strategy('login_strict',RULES.login_strict);
+assert(Array.from({length:60},()=>login(0,1)).filter(x=>x.status===200).length===5);
+const separate=Array.from({length:3},()=>strategy('login_strict',RULES.login_strict));
+assert(Array.from({length:60},(_,i)=>separate[i%3](0,1)).filter(x=>x.status===200).length===15);
+const weighted=strategy('login_strict',RULES.login_strict);
+assert(weighted(0,4).remaining===1);
+assert(weighted(1,2).status===429);
+assert(weighted(2,1).status===200);
+assert(weighted(60000,4).status===200);
+const fixed=strategy('fixed_demo',RULES.fixed_demo);
+assert(fixed(0,5).status===200);
+assert(fixed(9999,1).status===429);
+assert(fixed(10000,5).status===200);
+const counter=strategy('search',RULES.search);
+assert(counter(0,50).status===200);
+assert(counter(10000,1).status===429);
+assert(counter(15000,25).status===200);
+const bucket=strategy('api_default',RULES.api_default);
+assert(bucket(0,100).status===200);
+assert(bucket(499,1).status===429);
+assert(bucket(500,1).status===200);
+`);
+assert.ok(html.includes('/v1/check'));
+console.log('PASS: dashboard simulation syntax, global vs local quotas, four rules, expiry and weighted costs');

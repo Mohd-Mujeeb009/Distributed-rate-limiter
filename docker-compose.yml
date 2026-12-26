@@ -1,16 +1,18 @@
 services:
   limiter1: &limiter
     build: .
-    environment: [PORT=8081, REDIS_URL=redis://redis:6379]
+    environment: [PORT=8081, REDIS_URL=redis://redis:6379, INSTANCE_ID=limiter1]
     depends_on:
       redis:
         condition: service_healthy
     ports: ["127.0.0.1:8082:8081"]
   limiter2:
     <<: *limiter
+    environment: [PORT=8081, REDIS_URL=redis://redis:6379, INSTANCE_ID=limiter2]
     ports: ["127.0.0.1:8083:8081"]
   limiter3:
     <<: *limiter
+    environment: [PORT=8081, REDIS_URL=redis://redis:6379, INSTANCE_ID=limiter3]
     ports: ["127.0.0.1:8084:8081"]
   redis:
     image: redis:7.4-alpine
@@ -23,7 +25,7 @@ services:
   nginx:
     image: nginx:1.27-alpine
     ports: ["127.0.0.1:8081:80"]
-    volumes: ["./deploy/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/nginx.conf:ro", "./dashboard/index.html:/usr/share/nginx/html/index.html:ro"]
     depends_on: [limiter1, limiter2, limiter3]
   prometheus:
     image: prom/prometheus:v2.55.1

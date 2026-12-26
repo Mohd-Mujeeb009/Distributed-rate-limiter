@@ -73,3 +73,7 @@ Transport or store errors return 503 and no traffic is silently approved. The ca
 The Redis server is one point of failure and the demo has no persistence; restarting resets quota state. Authentication, TLS, trusted principal derivation, Redis ACLs, HA/persistence, config loading, local eviction and a production load test remain next steps. Do not expose this decision API publicly. The demo accepts caller-generated keys and assumes trusted callers enforce decisions.
 
 See [benchmarks](benchmarks.md) for measured local performance versus HTTP test methodology.
+
+## 7. Dashboard and public demonstration
+
+Nginx serves the checked-in dashboard at / and forwards other paths to C++ replicas. Each configured replica includes an X-Limiter-Node response header for dashboard attribution. Live mode sends bounded synthetic checks to the same local origin (only enabled on loopback after a health check); it never uses the public simulation to grant real quotas. The separate browser simulation models all four rules and allows shared vs independent state experiments with a virtual clock. Its results are educational, and the evidence section labels real CI measurements separately.
