@@ -20,6 +20,7 @@ jobs:
       - uses: github/codeql-action/init@v3
         with:
           languages: c-cpp
+      - run: sudo apt-get update && sudo apt-get install -y libhiredis-dev pkg-config
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
       - run: cmake --build build -j2
       - uses: github/codeql-action/analyze@v3

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -42,7 +43,7 @@ class SystemClock final : public IClock {
  public:
   [[nodiscard]] std::uint64_t now_ms() const override {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count());
+        std::chrono::steady_clock::now().time_since_epoch()).count());
   }
 };
 
@@ -70,7 +71,7 @@ class FixedWindow final : public IRateLimiter {
     const auto window = now / rule_.window_ms;
     auto& state = states_[key];
     if (state.first != window) state = {window, 0};
-    const bool allowed = state.second + cost <= rule_.limit;
+    const bool allowed = cost > 0 && cost <= rule_.limit - state.second;
     if (allowed) state.second += cost;
     const auto reset = rule_.window_ms - now % rule_.window_ms;
     return {allowed, rule_.limit, rule_.limit - state.second, reset, allowed ? 0 : reset};
@@ -89,17 +90,20 @@ class SlidingWindowLog final : public IRateLimiter {
     std::scoped_lock lock(mu_);
     const auto now = clock_->now_ms();
     auto& log = states_[key];
-    log.erase(std::remove_if(log.begin(), log.end(), [&](auto t) { return t + rule_.window_ms <= now; }), log.end());
-    const bool allowed = log.size() + cost <= rule_.limit;
+    while (!log.empty() && now >= log.front() && now - log.front() >= rule_.window_ms) log.pop_front();
+    const bool allowed = cost > 0 && cost <= rule_.limit - log.size();
     if (allowed) for (std::uint64_t i = 0; i < cost; ++i) log.push_back(now);
     const auto reset = log.empty() ? 0 : std::max<std::uint64_t>(1, log.front() + rule_.window_ms - now);
-    return {allowed, rule_.limit, rule_.limit - std::min<std::uint64_t>(rule_.limit, log.size()), reset, allowed ? 0 : reset};
+    const auto remaining = rule_.limit - log.size();
+    const auto retry = !allowed && cost > remaining && cost <= rule_.limit
+        ? log[static_cast<std::size_t>(cost - remaining - 1)] + rule_.window_ms - now : reset;
+    return {allowed, rule_.limit, remaining, reset, allowed ? 0 : retry};
   }
  private:
   Rule rule_;
   std::shared_ptr<IClock> clock_;
   std::mutex mu_;
-  std::unordered_map<std::string, std::vector<std::uint64_t>> states_;
+  std::unordered_map<std::string, std::deque<std::uint64_t>> states_;
 };
 
 class SlidingWindowCounter final : public IRateLimiter {
@@ -117,11 +121,18 @@ class SlidingWindowCounter final : public IRateLimiter {
     }
     const double elapsed = static_cast<double>(now % rule_.window_ms) / rule_.window_ms;
     const double estimated = s.previous * (1.0 - elapsed) + s.current;
-    const bool allowed = estimated + cost <= rule_.limit;
+    const bool allowed = cost > 0 && cost <= rule_.limit && estimated + cost <= rule_.limit;
     if (allowed) s.current += cost;
     const auto used = std::min<std::uint64_t>(rule_.limit, static_cast<std::uint64_t>(std::ceil(estimated + (allowed ? cost : 0))));
     const auto reset = rule_.window_ms - now % rule_.window_ms;
-    return {allowed, rule_.limit, rule_.limit - used, reset, allowed ? 0 : reset};
+    auto retry = reset;
+    if (!allowed && cost <= rule_.limit) {
+      const double excess = std::max(0.0, estimated + cost - rule_.limit);
+      const double within = s.previous ? std::ceil(excess * rule_.window_ms / s.previous) : static_cast<double>(reset + 1);
+      if (within <= reset) retry = static_cast<std::uint64_t>(within);
+      else if (s.current) retry += static_cast<std::uint64_t>(std::ceil(std::max(0.0, static_cast<double>(s.current) + cost - rule_.limit) * rule_.window_ms / s.current));
+    }
+    return {allowed, rule_.limit, rule_.limit - used, reset, allowed ? 0 : std::max<std::uint64_t>(1, retry)};
   }
  private:
   struct State { std::uint64_t window{}, current{}, previous{}; };
@@ -140,10 +151,10 @@ class TokenBucket final : public IRateLimiter {
     auto [it, inserted] = states_.try_emplace(key, State{static_cast<double>(rule_.limit), now});
     auto& s = it->second;
     if (!inserted) {
-      s.tokens = std::min<double>(rule_.limit, s.tokens + (now - s.updated_ms) * rule_.refill_per_sec / 1000.0);
-      s.updated_ms = now;
+      s.tokens = std::min<double>(rule_.limit, s.tokens + (now >= s.updated_ms ? now - s.updated_ms : 0) * rule_.refill_per_sec / 1000.0);
+      s.updated_ms = std::max(now, s.updated_ms);
     }
-    const bool allowed = s.tokens >= cost;
+    const bool allowed = cost > 0 && cost <= rule_.limit && s.tokens >= cost;
     if (allowed) s.tokens -= cost;
     const auto remaining = static_cast<std::uint64_t>(std::floor(s.tokens));
     const auto needed = allowed ? rule_.limit - s.tokens : std::max(0.0, cost - s.tokens);
@@ -159,6 +170,9 @@ class TokenBucket final : public IRateLimiter {
 };
 
 inline std::unique_ptr<IRateLimiter> make_limiter(const Rule& rule, std::shared_ptr<IClock> clock) {
+  if (!clock || !rule.limit || rule.limit > 1000000 || !rule.window_ms || rule.window_ms > 86400000 ||
+      !std::isfinite(rule.refill_per_sec) || rule.refill_per_sec < 0 || rule.refill_per_sec > 1000000)
+    throw std::invalid_argument("invalid limiter rule");
   switch (rule.algorithm) {
     case Algorithm::fixed_window: return std::make_unique<FixedWindow>(rule, std::move(clock));
     case Algorithm::sliding_window_log: return std::make_unique<SlidingWindowLog>(rule, std::move(clock));

@@ -3,9 +3,24 @@ on: [push, pull_request]
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libhiredis-dev pkg-config
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure
-      - run: docker build .
+      - run: node tests/unit/dashboard_test.mjs
+      - run: docker compose up -d --build redis limiter1 limiter2 limiter3 nginx
+      - run: python3 tests/integration/distributed_test.py
+      - run: python3 benchmarks/http_bench.py --requests 600 --clients 1 8 32 > http-benchmark.csv && cat http-benchmark.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: http-benchmark
+          path: http-benchmark.csv
+          if-no-files-found: ignore
+      - run: docker compose logs --no-color
+        if: failure()
+      - run: docker compose down -v
+        if: always()
